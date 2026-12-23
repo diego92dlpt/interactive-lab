@@ -1,21 +1,19 @@
+import pages from "virtual:public-pages";
 import ExperimentCard from "../components/ExperimentCard";
+import { experiments } from "../experiments/list";
 
-const experiments = [
-  {
-    title: "Wait Calculator",
-    description:
-      "An interstellar travel simulator based on Andrew Kennedy's 2006 insight — because propulsion technology improves over time, waiting to launch may get you there faster.",
-    tag: "Physics Simulation",
-    link: "/experiments/wait-calculator",
-  },
-  {
-    title: "Outbreak",
-    description:
-      "Watch a pathogen move through a population in real time. Configure transmission, immunity, and quarantine behavior — then let 1,000 individuals find their own fate.",
-    tag: "Agent-Based Model",
-    link: "/experiments/outbreak",
-  },
-];
+function Section({ heading, items }) {
+  return (
+    <section className="mb-12">
+      <h2 className="text-gray-300 text-lg font-bold mb-4">{heading}</h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {items.map((item) => (
+          <ExperimentCard key={item.link} {...item} />
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function Home() {
   return (
@@ -30,11 +28,8 @@ export default function Home() {
             A collection of simulations, tools, and experiments.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-4">
-          {experiments.map((exp) => (
-            <ExperimentCard key={exp.title} {...exp} />
-          ))}
-        </div>
+        <Section heading="Simulations" items={experiments} />
+        <Section heading="Stories and explorers" items={pages} />
       </div>
     </div>
   );
