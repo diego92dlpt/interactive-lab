@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- If the page is opened at a folder address without the final slash, make photo links resolve inside the folder anyway -->
+<script>if (/^http/.test(location.protocol) && !/(\/|\.[a-z0-9]+)$/i.test(location.pathname)) { const b = document.createElement("base"); b.href = location.pathname + "/"; document.head.appendChild(b); }</script>
+<title>Chopta to Tungnath — 19 December 2026</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root {
+    --panel: rgba(16, 22, 30, 0.86);
+    --line: rgba(255, 255, 255, 0.14);
+    --ink: #f3f5f7;
+    --ink2: #aab4bf;
+    --route: #ff9a3d;
+    --closed: #d7dde3;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0d1218; color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #map { position: fixed; inset: 0; }
+  .panel { position: fixed; background: var(--panel); backdrop-filter: blur(8px);
+    border: 1px solid var(--line); border-radius: 12px; }
+  #intro { top: 16px; left: 16px; width: 320px; max-width: calc(100vw - 32px); padding: 16px 18px; }
+  #intro .kicker { color: var(--ink2); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  #intro h1 { margin: 4px 0 6px; font-size: 22px; line-height: 1.2; font-weight: 650; }
+  #intro p { margin: 0 0 12px; color: var(--ink2); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-bottom: 14px; }
+  .stat b { display: block; font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--ink2); font-size: 12px; }
+  .btns { display: flex; flex-direction: column; gap: 8px; }
+  .ctl { color: var(--ink2); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: -3px; }
+  /* The view switch: exactly one segment is filled while a preset view is showing */
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; padding: 7px 6px; color: var(--ink2); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button:hover { background: rgba(255,255,255,.1); color: var(--ink); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #10161e; font-weight: 600; }
+  /* The fly-along is an action, not a view: quiet until it is playing */
+  .play { text-align: left; } .play span { color: var(--route); margin-right: 4px; }
+  .play.on { border-color: var(--route); color: var(--route); }
+  #peaks { position: absolute; inset: 0; z-index: 1; will-change: opacity; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .25s; }
+  #peaks.ready { opacity: 1; }
+  .peak { position: absolute; left: 0; top: 0; text-align: center; white-space: nowrap; font-size: 12px; font-weight: 600; color: #fff;
+    text-shadow: 0 1px 3px #000, 0 0 8px #000; display: none; }
+  .peak small { font-weight: 400; margin-left: 5px; }
+  .peak i { display: block; width: 1px; height: 22px; margin: 2px auto 0; background: rgba(255,255,255,.9); }
+  .peak b { display: block; width: 5px; height: 5px; margin: 0 auto -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+  .peak.behind { opacity: .6; } .peak.behind b { display: none; } .peak.behind i { background: none; border-left: 1px dashed rgba(255,255,255,.9); }
+  .peak.behind small::after { content: " · hidden from here"; }
+  .show-peaks .peak.on { display: block; }
+  /* In the range view the trail is small, so drop the photo pins and the detail lines */
+  .show-peaks .photo, .show-peaks .pinlabel small { display: none; }
+  button { font: inherit; color: var(--ink); background: rgba(255,255,255,.08); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,.16); }
+  button.primary { background: var(--route); border-color: var(--route); color: #1b1206; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  #profile { left: 16px; right: 16px; bottom: 16px; padding: 10px 12px 6px; }
+  .credit { color: var(--ink2); font-size: 10px; text-align: right; opacity: .8; }
+  .pin.up .pinlabel { top: -38px; left: 6px; }
+  #profile h2 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+  #profile h2 small { font-weight: 400; color: var(--ink2); margin-left: 8px; }
+  #chart { width: 100%; height: 148px; display: block; cursor: crosshair; }
+  #chart text { fill: var(--ink2); font-size: 11px; }
+  #chart .lbl { fill: var(--ink); font-size: 12px; }
+  #tip { position: fixed; pointer-events: none; padding: 6px 9px; font-size: 12px; border-radius: 8px;
+    background: rgba(10,14,19,.95); border: 1px solid var(--line); display: none; white-space: nowrap;
+    font-variant-numeric: tabular-nums; z-index: 5; }
+  #tip b { font-size: 13px; }
+  .pin { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #1a2330;
+    box-shadow: 0 0 0 2px #fff; cursor: pointer; }
+  .pin.closed { background: #1a2330; border-color: #fff; box-shadow: none; }
+  .pinlabel { position: absolute; left: 20px; top: -6px; white-space: nowrap; font-size: 12px; font-weight: 600;
+    color: #fff; text-shadow: 0 1px 3px #000, 0 0 8px #000; pointer-events: none; }
+  .pinlabel small { display: block; font-weight: 400; opacity: .9; }
+  .photo { width: 46px; height: 46px; border-radius: 8px; border: 2px solid #fff; background-size: cover;
+    background-position: center; box-shadow: 0 2px 10px rgba(0,0,0,.6); cursor: pointer; }
+  .photo:hover { border-color: var(--route); }
+  .cursor { width: 14px; height: 14px; border-radius: 50%; background: var(--route); border: 2px solid #fff;
+    box-shadow: 0 0 0 4px rgba(255,154,61,.35); }
+  #lightbox { position: fixed; inset: 0; background: rgba(5,8,11,.92); display: none; z-index: 10;
+    align-items: center; justify-content: center; flex-direction: column; gap: 10px; padding: 24px; }
+  #lightbox img { max-width: calc(100% - 140px); max-height: calc(100% - 50px); border-radius: 8px; }
+  #lightbox .cap { color: var(--ink2); }
+  #lightbox .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 64px; font-size: 32px; padding: 0; }
+  #lightbox .nav[data-step="-1"] { left: 16px; } #lightbox .nav[data-step="1"] { right: 16px; }
+  .photo span { position: absolute; right: -8px; top: -8px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+    background: var(--route); color: #1b1206; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  .maplibregl-ctrl-attrib { font-size: 10px; }
+  @media (max-width: 640px) { #intro p { display: none; } #chart { height: 118px; } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="intro" class="panel">
+  <div class="kicker">Garhwal Himalaya · 19 Dec 2026</div>
+  <h1>Chopta to Tungnath</h1>
+  <p>A winter climb from the Chopta gate to Tungnath temple. The final ridge to Chandrashila was closed by the Forest Service because of hazardous conditions.</p>
+  <div class="stats" id="stats"></div>
+  <div class="btns">
+    <div class="ctl">View</div>
+    <div class="seg" role="group" aria-label="Map view">
+      <button id="trailview" aria-pressed="true">Trail</button>
+      <button id="rangeview" aria-pressed="false">North peaks</button>
+      <button id="eastview" aria-pressed="false">East peaks</button>
+    </div>
+    <button id="fly" class="play"><span>▶</span> Fly along the trail</button>
+  </div>
+</div>
+
+<div id="profile" class="panel">
+  <h2>Elevation profile<small>hover to follow the trail · altitudes from satellite terrain data, good to a few tens of metres</small></h2>
+  <svg id="chart"></svg>
+  <div class="credit">Imagery © Esri, Maxar, Earthstar Geographics · Terrain: Mapzen, AWS Terrain Tiles · Trail © OpenStreetMap contributors · MapLibre</div>
+</div>
+<div id="tip"></div>
+<div id="lightbox"><button class="nav" data-step="-1" aria-label="Previous photo">‹</button><img alt=""><button class="nav" data-step="1" aria-label="Next photo">›</button><div class="cap"></div></div>
+
+<script>
+// ---------- Data ----------
+// Each route point: [lng, lat, elevation m, distance from gate m]
+const ROUTE = {"main":[[79.200253,30.484918,2874.5,0],[79.200489,30.485001,2877.0,24],[79.200618,30.485158,2879.0,46],[79.200682,30.485389,2885.4,72],[79.200757,30.485574,2889.4,94],[79.200983,30.485657,2892.3,118],[79.201079,30.485861,2895.0,142],[79.201197,30.485981,2897.6,159],[79.201326,30.486175,2899.0,184],[79.201385,30.486309,2901.3,200],[79.201444,30.486443,2905.2,216],[79.20153,30.486656,2911.6,241],[79.201712,30.486813,2918.7,266],[79.201905,30.486952,2925.0,290],[79.201938,30.487164,2930.2,314],[79.201927,30.487322,2934.8,331],[79.201916,30.487479,2937.7,349],[79.202099,30.487673,2939.8,377],[79.202292,30.487821,2943.1,401],[79.202485,30.488006,2947.8,429],[79.202624,30.488218,2951.4,456],[79.202715,30.488362,2955.2,474],[79.202807,30.488505,2959.3,493],[79.202946,30.488653,2962.9,514],[79.203064,30.488671,2965.8,525],[79.203129,30.488796,2969.6,541],[79.203193,30.488921,2974.0,556],[79.203343,30.488976,2977.4,571],[79.203504,30.489143,2980.0,595],[79.203542,30.489296,2982.0,613],[79.203579,30.489448,2982.5,630],[79.203601,30.489601,2981.0,647],[79.203622,30.489753,2981.2,664],[79.203568,30.489994,2982.9,692],[79.203697,30.490123,2985.6,710],[79.203794,30.490225,2989.9,725],[79.203794,30.490391,2995.3,744],[79.203858,30.490558,2998.8,763],[79.203837,30.490705,3001.9,780],[79.20374,30.4909,3005.5,803],[79.203826,30.491066,3007.9,823],[79.204019,30.491177,3010.2,846],[79.204277,30.491297,3013.4,874],[79.204427,30.491346,3016.7,889],[79.204577,30.491396,3019.2,905],[79.204727,30.491445,3021.2,920],[79.204893,30.491519,3023.1,938],[79.20506,30.491593,3025.8,956],[79.205307,30.491648,3029.6,980],[79.20536,30.491565,3034.3,991],[79.205307,30.491436,3039.6,1006],[79.205253,30.491297,3043.6,1022],[79.205156,30.491158,3045.0,1040],[79.204985,30.491084,3046.3,1059],[79.20492,30.490973,3047.5,1072],[79.205081,30.490955,3048.7,1088],[79.205253,30.491066,3051.1,1109],[79.205457,30.491158,3054.7,1131],[79.205671,30.491316,3057.2,1158],[79.205854,30.491343,3059.2,1175],[79.205923,30.491302,3061.0,1184],[79.20595,30.491232,3063.3,1192],[79.206084,30.491246,3065.6,1205],[79.206009,30.491163,3068.3,1216],[79.205907,30.491094,3072.0,1229],[79.20587,30.490964,3076.0,1244],[79.205832,30.490789,3080.3,1263],[79.205805,30.49071,3085.3,1273],[79.205677,30.490595,3090.6,1290],[79.205607,30.490488,3094.7,1304],[79.205548,30.490317,3099.0,1324],[79.205602,30.490118,3103.2,1346],[79.205811,30.490285,3106.7,1374],[79.2061,30.490317,3109.1,1402],[79.206274,30.490311,3112.2,1418],[79.206447,30.490305,3115.7,1435],[79.206621,30.490299,3119.7,1452],[79.206782,30.490257,3124.2,1468],[79.206943,30.490215,3129.4,1484],[79.207152,30.490368,3134.8,1510],[79.207388,30.490483,3139.2,1536],[79.207608,30.490558,3142.8,1559],[79.207517,30.490396,3146.4,1579],[79.207479,30.490259,3150.3,1594],[79.207442,30.490123,3155.1,1610],[79.207442,30.489901,3161.4,1635],[79.207495,30.48967,3168.0,1661],[79.20756,30.489522,3173.9,1678],[79.207592,30.489346,3178.3,1698],[79.207656,30.489471,3180.6,1713],[79.20772,30.489596,3181.2,1729],[79.207855,30.489679,3182.0,1744],[79.207989,30.489762,3184.5,1760],[79.208144,30.489813,3190.2,1776],[79.2083,30.489864,3195.2,1792],[79.208536,30.48979,3202.0,1816],[79.208386,30.489688,3206.8,1834],[79.208482,30.489531,3209.7,1854],[79.208386,30.48943,3209.6,1869],[79.2083,30.489263,3212.2,1889],[79.208225,30.489143,3213.8,1904],[79.208278,30.488986,3217.7,1922],[79.208268,30.488884,3223.0,1934],[79.208246,30.488727,3228.2,1951],[79.2083,30.488616,3232.1,1965],[79.208418,30.488792,3236.7,1987],[79.208568,30.488967,3241.1,2012],[79.208643,30.488866,3244.9,2025],[79.208675,30.488681,3248.8,2046],[79.208686,30.488496,3251.7,2066],[79.208643,30.488329,3253.6,2085],[79.208547,30.488163,3255.3,2106],[79.208472,30.487969,3258.7,2129],[79.208407,30.487812,3262.3,2147],[79.208686,30.487932,3266.5,2177],[79.208809,30.488029,3270.8,2193],[79.208933,30.488126,3274.3,2209],[79.209126,30.488265,3276.2,2233],[79.209244,30.488431,3278.6,2255],[79.209373,30.48845,3281.9,2268],[79.209673,30.488385,3285.6,2297],[79.209861,30.488352,3290.3,2316],[79.210049,30.48832,3294.8,2334],[79.210338,30.488237,3299.1,2363],[79.210494,30.488255,3302.5,2378],[79.21065,30.488274,3304.9,2393],[79.210805,30.488292,3306.6,2408],[79.210961,30.488311,3309.3,2423],[79.211175,30.488334,3313.0,2444],[79.21139,30.488357,3316.9,2465],[79.211692,30.48838,3321.9,2494],[79.211754,30.488385,3327.6,2500],[79.211908,30.488416,3332.7,2515],[79.212062,30.488446,3336.9,2530],[79.212216,30.488477,3341.1,2545],[79.21242,30.488523,3343.8,2565],[79.212624,30.48857,3345.2,2586],[79.212795,30.488601,3345.6,2602],[79.212967,30.488631,3344.8,2619],[79.213138,30.488662,3342.4,2636],[79.213289,30.488721,3340.1,2652],[79.213439,30.488779,3339.5,2668],[79.213589,30.488838,3341.4,2683],[79.213766,30.488907,3347.7,2702],[79.213943,30.488976,3357.2,2721],[79.214254,30.488986,3369.4,2751],[79.214431,30.489037,3380.9,2768],[79.214608,30.489088,3389.9,2786],[79.214726,30.489194,3395.7,2803],[79.214844,30.4893,3400.3,2819],[79.215016,30.489332,3403.6,2836],[79.215188,30.489365,3407.2,2853],[79.215345,30.489362,3411.7,2868],[79.215502,30.489359,3416.6,2883],[79.21566,30.489356,3421.9,2898],[79.215864,30.489356,3427.1,2917],[79.216068,30.489356,3432.4,2937],[79.216271,30.489356,3437.6,2957],[79.216486,30.489374,3442.1,2977],[79.216701,30.489393,3445.1,2998],[79.216829,30.489371,3447.6,3010],[79.217087,30.489328,3449.7,3036],[79.217205,30.489217,3452.7,3052],[79.217033,30.489041,3456.4,3078],[79.216904,30.488829,3459.4,3105],[79.216797,30.488653,3459.7,3127],[79.216593,30.488505,3457.2,3152],[79.216454,30.488348,3456.0,3174],[79.216513,30.488101,3452.6,3202]],"summit":[[79.216513,30.488101,3453.9,3202],[79.216604,30.488043,3461.0,3213],[79.216883,30.487959,3466.6,3241],[79.217108,30.487895,3476.3,3264],[79.217258,30.487756,3484.3,3285],[79.217366,30.487571,3488.7,3308],[79.217355,30.487488,3489.5,3317],[79.217355,30.487331,3486.5,3335],[79.217323,30.487211,3487.3,3348],[79.217269,30.487109,3489.3,3361],[79.217451,30.487229,3492.4,3383],[79.217634,30.487349,3497.1,3405],[79.217849,30.487506,3504.2,3432],[79.217945,30.487673,3507.3,3453],[79.217875,30.48783,3510.4,3471],[79.218106,30.487844,3513.4,3493],[79.218315,30.487867,3517.8,3514],[79.218535,30.487941,3524.4,3536],[79.218787,30.487955,3532.3,3561],[79.218997,30.487936,3538.9,3581],[79.219109,30.487895,3544.9,3592],[79.218954,30.48777,3549.4,3613],[79.218932,30.487594,3553.0,3632],[79.218927,30.48746,3556.5,3647],[79.218932,30.487294,3560.4,3666],[79.218954,30.487104,3563.8,3687],[79.218964,30.487016,3567.5,3697],[79.218986,30.48691,3570.7,3709],[79.219147,30.486938,3572.8,3725],[79.219291,30.487026,3574.7,3742],[79.219334,30.486924,3576.0,3754],[79.219415,30.486827,3578.0,3767],[79.219404,30.486739,3581.8,3777],[79.219549,30.486804,3586.2,3792],[79.219764,30.486919,3590.3,3817],[79.219844,30.486929,3595.2,3824],[79.219892,30.486841,3599.3,3835],[79.219978,30.486744,3599.9,3849],[79.220037,30.486642,3600.8,3861],[79.219989,30.48655,3605.2,3873],[79.220059,30.486508,3610.7,3881],[79.220246,30.486554,3615.7,3899],[79.220402,30.486591,3621.9,3915],[79.220547,30.486725,3626.7,3935],[79.220694,30.486774,3628.1,3950],[79.220796,30.486781,3628.0,3960],[79.220828,30.486751,3627.5,3965],[79.220732,30.486577,3627.1,3986],[79.220735,30.486554,3626.9,3989],[79.220823,30.486563,3626.9,3997],[79.220799,30.486487,3627.5,4006],[79.220874,30.486483,3628.2,4013],[79.220952,30.486529,3628.7,4022],[79.220955,30.486381,3629.3,4039],[79.22104,30.486462,3629.8,4051],[79.221131,30.48648,3630.6,4060],[79.22114,30.486413,3630.9,4067],[79.221236,30.486425,3631.3,4077]]};
+// Altitudes agreed on 23 Dec 2026 from four elevation services at the gate and temple points picked on Google Maps:
+// gate about 2,880 m, temple about 3,470 m. The terrain profile is scaled to meet those two figures.
+const ALT_GATE = 2880, ALT_TEMPLE = 3470;
+(() => {
+  const m = ROUTE.main, s = ROUTE.summit, a = m[0][2], b = m[m.length - 1][2], c = s[0][2], e = s[s.length - 1][2];
+  m.forEach(p => p[2] = ALT_GATE + (p[2] - a) * (ALT_TEMPLE - ALT_GATE) / (b - a));
+  s.forEach(p => p[2] = ALT_TEMPLE + (p[2] - c) * (e - ALT_TEMPLE) / (e - c));
+})();
+const MAIN = ROUTE.main, SUMMIT = ROUTE.summit, ALL = MAIN.concat(SUMMIT.slice(1));
+const D_TUNGNATH = MAIN[MAIN.length - 1][3], D_END = ALL[ALL.length - 1][3];
+
+// Pace traced from the Garmin floors-climbed chart for 19 Dec (IST), good to about 10 minutes.
+// The four end points (start 08:00, turn back 11:30, gate 13:30) are the walker's own corrected times; the 11:00 arrival at the temple comes from the camera timestamps and the Garmin chart.
+const TIMELINE = [["08:00",0],["08:50",493],["09:00",865],["09:10",1146],["09:20",1276],["09:30",1486],["09:40",1703],["09:50",1920],["10:00",2156],["10:10",2363],["10:20",2496],["10:30",2541],["10:40",2773],["10:50",2970],["11:00",D_TUNGNATH],["11:30",D_TUNGNATH],["11:40",2769],["11:50",2531],["12:00",2318],["12:10",1650],["12:20",1445],["12:30",1436],["12:40",1217],["12:50",814],["13:00",503],["13:10",233],["13:30",0]];
+const I_TOP = TIMELINE.findIndex(t => t[1] === D_TUNGNATH);
+
+// The 13 photos approved on 23 Dec 2026. Time places each on the trail; "at": [lng, lat] pins one by hand
+// ("around" then only sets its place in the running order).
+const PHOTOS = [
+  { file: "DJI_20261219081859_0127_D.jpg", time: "08:18", caption: "" },
+  { file: "DJI_20261219085142_0134_D.jpg", time: "08:51", caption: "" },
+  { file: "DJI_20261219093912_0145_D.jpg", time: "09:39", caption: "" },
+  { file: "DJI_20261219094330_0148_D.jpg", time: "09:43", caption: "" },
+  { file: "DJI_20261219100812_0149_D.jpg", time: "10:08", caption: "" },
+  { file: "DJI_20261219100853_0152_D.jpg", time: "10:08", caption: "" },
+  { file: "DJI_20261219103210_0155_D.jpg", time: "10:32", caption: "" },
+  { file: "DJI_20261219110754_0164_D.jpg", time: "11:07", caption: "" },
+  { file: "DJI_20261219111101_0167_D.jpg", time: "11:11", caption: "" },
+  { file: "Tungnath_plateau_valley_view.jpg", time: null, around: "11:12", at: [79.21636330607576, 30.487959246786094], place: "On the plateau beside Tungnath temple", caption: "" },
+  { file: "DJI_20261219111703_0178_D.jpg", time: "11:17", caption: "" },
+  { file: "DJI_20261219112025_0185_D.jpg", time: "11:20", caption: "" },
+  { file: "DJI_20261219121509_0190_D.jpg", time: "12:15", caption: "" },
+  { file: "Chopta_gate_finish.jpg", time: null, around: "13:18", at: [79.20080066612118, 30.485110627501204], place: "Back at the Chopta gate, after the descent", side: "left", caption: "" }
+];
+
+// Garhwal peaks around Tungnath. Positions and heights from OpenStreetMap, each checked against the terrain data.
+// Satopanth and Bhagirathi I were moved 300 to 400 m onto the terrain summit, where the mapped point sat on a flank.
+// "lift" staggers the label height so neighbours on the skyline do not overlap in the range view.
+const PEAKS = [
+  { name: "Thalay Sagar", ele: 6904, at: [78.9947, 30.8606], lift: 2 },
+  { name: "Bhartekunta", ele: 6578, at: [79.0353, 30.8061], lift: 0 },
+  { name: "Kedarnath", ele: 6940, at: [79.0663, 30.7979], lift: 1 },
+  { name: "Kedarnath Dome", ele: 6831, at: [79.0764, 30.8103], lift: 3 },
+  { name: "Kharchakund", ele: 6612, at: [79.1293, 30.7813], lift: 0 },
+  { name: "Bhagirathi I", ele: 6856, at: [79.1477, 30.8529], lift: 1 },
+  { name: "Mandani Parbat", ele: 6193, at: [79.1992, 30.7335], lift: 0 },
+  { name: "Satopanth", ele: 7075, at: [79.2105, 30.8475], lift: 2 },
+  { name: "Janhukut", ele: 6805, at: [79.2400, 30.7806], lift: 4 },
+  { name: "Chaukhamba IV", ele: 6854, at: [79.2563, 30.7230], lift: 0 },
+  { name: "Chaukhamba III", ele: 6974, at: [79.2744, 30.7239], lift: 2 },
+  { name: "Chaukhamba II", ele: 7058, at: [79.2796, 30.7381], lift: 3 },
+  { name: "Chaukhamba I", ele: 7138, at: [79.2883, 30.7503], lift: 1 },
+  { name: "Nilkantha", ele: 6596, at: [79.4042, 30.7309], lift: 0 },
+  // Eastern group, as seen past Chandrashila
+  { name: "Gauri Parbat", ele: 6708, at: [79.6993, 30.7111], lift: 0 },
+  { name: "Hathi Parbat", ele: 6727, at: [79.7064, 30.6831], lift: 1 },
+  { name: "Hardeol", ele: 7151, at: [80.0110, 30.5609], lift: 0 },
+  { name: "Dunagiri", ele: 7066, at: [79.8663, 30.5156], lift: 2 },
+  { name: "Kalanka", ele: 6931, at: [79.9393, 30.5030], lift: 3 },
+  { name: "Changabang", ele: 6864, at: [79.9267, 30.5004], lift: 4 },
+  { name: "Nanda Devi", ele: 7816, at: [79.9701, 30.3761], lift: 2 },
+  { name: "Bethartoli Himal", ele: 6352, at: [79.7873, 30.3771], lift: 0 },
+  { name: "Trisul", ele: 7120, at: [79.7776, 30.3132], lift: 1 }
+];
+
+const PLACES = [
+  { d: 0, name: "Chopta gate", note: "Started 8:00 · back 13:30" },
+  { d: D_TUNGNATH, name: "Tungnath temple", note: "Reached 11:00 · turned back 11:30" },
+  { d: D_END, name: "Chandrashila", note: "Closed that day", closed: true }
+];
+
+// ---------- Helpers ----------
+const mins = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const hhmm = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(Math.round(m % 60)).padStart(2, "0");
+function atDist(d) {
+  d = Math.max(0, Math.min(D_END, d));
+  let i = 1; while (i < ALL.length - 1 && ALL[i][3] < d) i++;
+  const a = ALL[i - 1], b = ALL[i], f = (d - a[3]) / ((b[3] - a[3]) || 1);
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, d];
+}
+function distAtTime(t) {
+  const m = mins(t);
+  for (let i = 1; i < TIMELINE.length; i++) {
+    const m0 = mins(TIMELINE[i - 1][0]), m1 = mins(TIMELINE[i][0]);
+    if (m >= m0 && m <= m1) return TIMELINE[i - 1][1] + (TIMELINE[i][1] - TIMELINE[i - 1][1]) * (m - m0) / ((m1 - m0) || 1);
+  }
+  return m < mins(TIMELINE[0][0]) ? TIMELINE[0][1] : TIMELINE[TIMELINE.length - 1][1];
+}
+function timeAt(d, from, to) {
+  for (let i = from + 1; i <= to; i++) {
+    const a = TIMELINE[i - 1], b = TIMELINE[i], lo = Math.min(a[1], b[1]), hi = Math.max(a[1], b[1]);
+    if (d >= lo && d <= hi && a[1] !== b[1]) return hhmm(mins(a[0]) + (mins(b[0]) - mins(a[0])) * (d - a[1]) / (b[1] - a[1]));
+  }
+  return TIMELINE[d <= 0 ? (from === 0 ? 0 : to) : (from === 0 ? to : from)][0];
+}
+const ascentTime = d => d > D_TUNGNATH ? null : timeAt(d, 0, I_TOP);
+const descentTime = d => d > D_TUNGNATH ? null : timeAt(d, I_TOP + 1, TIMELINE.length - 1);
+const fmt = n => Math.round(n).toLocaleString("en-US");
+const line = pts => ({ type: "Feature", geometry: { type: "LineString", coordinates: pts.map(p => [p[0], p[1]]) } });
+
+// Place each photo on the trail by its timestamp, then group ones taken close together into one pin
+PHOTOS.forEach(ph => { const t = ph.time || ph.around; ph.d = distAtTime(t); ph.pos = ph.at ? [ph.at[0], ph.at[1], atDist(ph.d)[2]] : atDist(ph.d); ph.down = mins(t) > mins(TIMELINE[I_TOP + 1][0]); });
+const GROUPS = [];
+PHOTOS.forEach((ph, i) => {
+  const g = ph.at ? null : GROUPS.find(g => !PHOTOS[g.from].at && Math.abs(PHOTOS[g.from].d - ph.d) < 120 && PHOTOS[g.from].down === ph.down);
+  if (g) g.n++; else GROUPS.push({ from: i, n: 1 });
+});
+
+// ---------- Stats ----------
+const gain = MAIN.reduce((s, p, i) => i ? s + Math.max(0, p[2] - MAIN[i - 1][2]) : 0, 0);
+document.getElementById("stats").innerHTML = [
+  [(D_TUNGNATH / 1000).toFixed(1) + " km", "Gate to Tungnath, one way"],
+  [fmt(ALT_TEMPLE - ALT_GATE) + " m", "Climbed, gate to temple"],
+  [Math.round((ALT_TEMPLE - ALT_GATE) / D_TUNGNATH * 100) + "%", "Average gradient, about 1 in " + (D_TUNGNATH / (ALT_TEMPLE - ALT_GATE)).toFixed(1)],
+  ["10°", "Average slope angle"],
+  [fmt(MAIN[0][2]) + " m", "Chopta gate"],
+  [fmt(MAIN[MAIN.length - 1][2]) + " m", "Tungnath temple"],
+  ["3 h", "Up, 8:00 to 11:00"],
+  ["2 h", "Down, 11:30 to 13:30"]
+].map(s => `<div class="stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+
+// ---------- Map ----------
+const HOME = { center: [79.2095, 30.4862], zoom: 14.1, pitch: 62, bearing: 35 };
+const map = new maplibregl.Map({
+  container: "map", ...HOME, maxPitch: 85, attributionControl: false,
+  style: {
+    version: 8,
+    sources: {
+      sat: { type: "raster", tileSize: 256, maxzoom: 18,
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+        attribution: "Imagery © Esri, Maxar, Earthstar Geographics" },
+      dem: { type: "raster-dem", tileSize: 256, maxzoom: 14, encoding: "terrarium",
+        tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+        attribution: "Terrain: Mapzen / AWS Terrain Tiles · Trail © OpenStreetMap contributors" }
+    },
+    layers: [{ id: "sat", type: "raster", source: "sat" }],
+    sky: { "sky-color": "#6fa8dc", "horizon-color": "#dbe9f6", "fog-color": "#dbe9f6", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.2 }
+  }
+});
+// Keep the trail clear of the two panels
+HOME.padding = window.innerWidth > 700 ? { left: 340, bottom: 215, top: 0, right: 0 } : { left: 0, bottom: 180, top: 190, right: 0 };
+map.jumpTo(HOME);
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+
+const cursorEl = Object.assign(document.createElement("div"), { className: "cursor" });
+const cursor = new maplibregl.Marker({ element: cursorEl }).setLngLat([MAIN[0][0], MAIN[0][1]]);
+let cursorOn = false;
+
+map.on("load", () => {
+  map.setTerrain({ source: "dem", exaggeration: 1.25 });
+  map.addSource("main", { type: "geojson", data: line(MAIN) });
+  map.addSource("summit", { type: "geojson", data: line(SUMMIT) });
+  const round = { "line-cap": "round", "line-join": "round" };
+  map.addLayer({ id: "main-case", type: "line", source: "main", layout: round, paint: { "line-color": "#1a1208", "line-width": 7, "line-opacity": .7 } });
+  map.addLayer({ id: "main", type: "line", source: "main", layout: round, paint: { "line-color": "#ff9a3d", "line-width": 4 } });
+  map.addLayer({ id: "summit", type: "line", source: "summit", paint: { "line-color": "#ffffff", "line-width": 3, "line-dasharray": [1.5, 1.5] } });
+
+  PLACES.forEach(p => {
+    const pt = atDist(p.d), el = document.createElement("div");
+    el.className = "pin" + (p.closed ? " closed up" : "");
+    el.innerHTML = `<div class="pinlabel">${p.name}<small>${fmt(pt[2])} m · ${p.note}</small></div>`;
+    new maplibregl.Marker({ element: el, opacityWhenCovered: "1" }).setLngLat([pt[0], pt[1]]).addTo(map);
+  });
+
+  // Peak labels. Distant terrain is drawn from a simplified surface, so a label placed at the summit's true height
+  // floats above it. Each label is instead pinned to the pixel where the drawn surface shows that summit:
+  // map.unproject() reports which ground point is drawn at a pixel, and we search for the pixel nearest the summit.
+  const box = map.getContainer(), peakLayer = document.createElement("div");
+  peakLayer.id = "peaks"; box.appendChild(peakLayer);
+  PEAKS.forEach(pk => {
+    pk.el = document.createElement("div"); pk.el.className = "peak";
+    pk.el.innerHTML = `${pk.name}<small>${fmt(pk.ele)} m</small><i style="height:${20 + 21 * pk.lift}px"></i><b></b>`;
+    peakLayer.appendChild(pk.el);
+  });
+  // Reads, in one pass, which ground point is drawn at every pixel. This uses the map library's own terrain
+  // lookup buffer (maplibre-gl 4.7.1 internals), so it is wrapped in a try/catch with a plain fallback.
+  function readSurface() {
+    const t = map.terrain, pt = map.painter;
+    pt.maybeDrawDepthAndCoords(true);
+    const ctx = pt.context, gl = ctx.gl, k = pt.pixelRatio / devicePixelRatio;
+    const fw = Math.round(pt.width / devicePixelRatio), fh = Math.round(pt.height / devicePixelRatio);
+    const buf = new Uint8Array(fw * fh * 4);
+    ctx.bindFramebuffer.set(t.getFramebuffer("coords").framebuffer);
+    gl.readPixels(0, 0, fw, fh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    ctx.bindFramebuffer.set(null);
+    const size = t._coordsTextureSize, tiles = {};
+    return (x, y) => {
+      const o = Math.round(x * k), r = Math.round(y * k);
+      if (o < 0 || r < 0 || o >= fw || r >= fh) return null;
+      const i = ((fh - r - 1) * fw + o) * 4, id = t.coordsIndex[255 - buf[i + 3]];
+      const tile = id && (tiles[id] || (tiles[id] = t.sourceCache.getTileByID(id)));
+      if (!tile) return null;
+      const c = tile.tileID.canonical, world = (1 << c.z) * size;
+      const mx = (c.x * size + buf[i] + ((buf[i + 2] >> 4) << 8)) / world, my = (c.y * size + buf[i + 1] + ((buf[i + 2] & 15) << 8)) / world;
+      return [mx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180 / Math.PI];
+    };
+  }
+  function placePeaks() {
+    const shown = map.getPitch() >= 72;
+    box.classList.toggle("show-peaks", shown);
+    if (!shown || map.isMoving()) return;
+    const W = box.clientWidth, H = box.clientHeight;
+    let ground = null; try { ground = readSurface(); } catch (e) { ground = null; }
+    PEAKS.forEach(pk => {
+      const p0 = map.project(pk.at), x0 = Math.round(p0.x), y0 = Math.round(p0.y);
+      if (!(x0 > 0 && x0 < W && y0 > -150 && y0 < H)) { pk.el.classList.remove("on"); return; }
+      const kx = 111200 * Math.cos(pk.at[1] * Math.PI / 180);
+      const off = (x, y) => { const g = ground(x, y); return g ? Math.hypot((g[1] - pk.at[1]) * 111200, (g[0] - pk.at[0]) * kx) : Infinity; };
+      let best = { x: x0, y: y0, d: Infinity };
+      if (ground) {
+        // Nearest drawn pixel to the summit, searched in a window around the calculated position
+        for (let y = y0 - 30; y <= y0 + 130; y++) for (let x = x0 - 40; x <= x0 + 40; x++) { const d = off(x, y); if (d < best.d) best = { x, y, d }; }
+        // Then step up to the local crest, staying within 500 m of the summit
+        for (let n = 0; n < 20 && off(best.x, best.y - 1) < 500; n++) best = { x: best.x, y: best.y - 1, d: best.d };
+      }
+      pk.found = best.d < 1200; pk.miss = Math.round(best.d);
+      // If the summit is hidden behind nearer ground, fall back to its calculated position and dim the label
+      const at = pk.found ? best : { x: p0.x, y: p0.y };
+      pk.el.classList.add("on"); pk.el.classList.toggle("behind", !pk.found);
+      pk.el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
+    });
+    peakLayer.classList.add("ready");
+  }
+  // Labels hide while the camera moves and are re-pinned once it has settled and the terrain has finished loading
+  let settle = 0;
+  map.on("move", () => {
+    peakLayer.classList.remove("ready");
+    box.classList.toggle("show-peaks", map.getPitch() >= 72);
+    clearTimeout(settle); settle = setTimeout(placePeaks, 350);
+  });
+  map.on("idle", placePeaks);
+  window.placePeaks = placePeaks;
+
+  GROUPS.forEach(g => {
+    const first = PHOTOS[g.from], el = document.createElement("div");
+    el.className = "photo"; el.style.backgroundImage = `url("photos_web/thumbs/${first.file}")`;
+    el.title = g.n > 1 ? g.n + " photos" : (first.time || first.place);
+    if (g.n > 1) el.innerHTML = `<span>${g.n}</span>`;
+    el.addEventListener("click", e => { e.stopPropagation(); openPhoto(g.from); });
+    new maplibregl.Marker(first.side === "left" ? { element: el, anchor: "right", offset: [-14, 0] } : { element: el, anchor: "bottom", offset: [0, -14] }).setLngLat([first.pos[0], first.pos[1]]).addTo(map);
+  });
+});
+
+// Hovering the trail on the map moves the chart crosshair
+map.on("mousemove", e => {
+  if (flying) return;
+  let best = null, bd = 24;
+  for (const p of ALL) {
+    const s = map.project([p[0], p[1]]), dd = Math.hypot(s.x - e.point.x, s.y - e.point.y);
+    if (dd < bd) { bd = dd; best = p; }
+  }
+  if (best) showAt(best[3]); else hide();
+});
+
+// ---------- Elevation chart ----------
+const svg = document.getElementById("chart"), tip = document.getElementById("tip");
+const M = { l: 44, r: 14, t: 16, b: 22 }, Y0 = 2800, Y1 = 3700;
+let W = 0, H = 0, xs, ys;
+function draw() {
+  W = svg.clientWidth; H = svg.clientHeight;
+  xs = d => M.l + (W - M.l - M.r) * d / D_END;
+  ys = e => H - M.b - (H - M.t - M.b) * (e - Y0) / (Y1 - Y0);
+  const path = pts => pts.map((p, i) => (i ? "L" : "M") + xs(p[3]).toFixed(1) + " " + ys(p[2]).toFixed(1)).join("");
+  let g = "";
+  for (let e = 2800; e <= 3600; e += 200)
+    g += `<line x1="${M.l}" x2="${W - M.r}" y1="${ys(e)}" y2="${ys(e)}" stroke="rgba(255,255,255,.09)"/><text x="${M.l - 6}" y="${ys(e) + 4}" text-anchor="end">${fmt(e)} m</text>`;
+  for (let k = 0; k <= D_END / 1000; k++)
+    g += `<text x="${xs(k * 1000)}" y="${H - 6}" text-anchor="${k ? "middle" : "start"}">${k} km</text>`;
+  const base = ys(Y0), xt = xs(D_TUNGNATH), last = MAIN[MAIN.length - 1], end = SUMMIT[SUMMIT.length - 1];
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = g +
+    `<path d="${path(MAIN)}L${xt} ${base}L${xs(0)} ${base}Z" fill="#ff9a3d" opacity=".22"/>` +
+    `<path d="${path(MAIN)}" fill="none" stroke="#ff9a3d" stroke-width="2" stroke-linejoin="round"/>` +
+    `<path d="${path(SUMMIT)}" fill="none" stroke="#d7dde3" stroke-width="2" stroke-dasharray="4 4"/>` +
+    `<circle cx="${xs(0)}" cy="${ys(MAIN[0][2])}" r="4" fill="#fff" stroke="#10161e" stroke-width="2"/>` +
+    `<circle cx="${xt}" cy="${ys(last[2])}" r="4" fill="#fff" stroke="#10161e" stroke-width="2"/>` +
+    `<circle cx="${xs(D_END)}" cy="${ys(end[2])}" r="4" fill="#10161e" stroke="#fff" stroke-width="2"/>` +
+    `<text class="lbl" x="${xs(0) + 8}" y="${ys(MAIN[0][2]) - 18}">Chopta gate ${fmt(MAIN[0][2])} m</text>` +
+    `<text class="lbl" x="${xt - 8}" y="${ys(last[2]) - 10}" text-anchor="end">Tungnath ${fmt(last[2])} m</text>` +
+    `<text class="lbl" x="${xs(D_END)}" y="${ys(end[2]) - 10}" text-anchor="end">Chandrashila ${fmt(end[2])} m · closed</text>` +
+    GROUPS.map(g => { const ph = PHOTOS[g.from]; return `<rect class="tick" data-i="${g.from}" x="${xs(ph.d) - 5}" y="${ys(ph.pos[2]) + 8}" width="10" height="10" rx="2" fill="#fff" stroke="#10161e" stroke-width="1.5" style="cursor:pointer"><title>${g.n > 1 ? g.n + " photos" : "Photo"} · ${ph.time || ph.place}${ph.down ? " (descent)" : ""}</title></rect>`; }).join("") +
+    `<g id="xh" style="display:none"><line id="xl" y1="${M.t}" y2="${base}" stroke="#fff" stroke-opacity=".5"/><circle id="xc" r="5" fill="#ff9a3d" stroke="#fff" stroke-width="2"/></g>`;
+}
+function showAt(d) {
+  const p = atDist(d), x = xs(d), y = ys(p[2]);
+  document.getElementById("xh").style.display = "";
+  document.getElementById("xl").setAttribute("x1", x); document.getElementById("xl").setAttribute("x2", x);
+  document.getElementById("xc").setAttribute("cx", x); document.getElementById("xc").setAttribute("cy", y);
+  cursor.setLngLat([p[0], p[1]]); if (!cursorOn) { cursor.addTo(map); cursorOn = true; }
+  const t = ascentTime(d), r = svg.getBoundingClientRect();
+  tip.innerHTML = `<b>${fmt(p[2])} m</b> · ${(d / 1000).toFixed(2)} km from gate<br>` + (t ? `about ${t} going up · ${descentTime(d)} coming down` : "closed section, not walked");
+  tip.style.display = "block";
+  const tw = tip.offsetWidth;
+  tip.style.left = Math.min(window.innerWidth - tw - 8, Math.max(8, r.left + x - tw / 2)) + "px";
+  tip.style.top = (r.top + y - tip.offsetHeight - 14) + "px";
+  return p;
+}
+function hide() {
+  const xh = document.getElementById("xh"); if (xh) xh.style.display = "none";
+  tip.style.display = "none"; if (cursorOn) { cursor.remove(); cursorOn = false; }
+}
+svg.addEventListener("pointermove", e => {
+  if (flying) return;
+  const r = svg.getBoundingClientRect();
+  showAt(Math.max(0, Math.min(D_END, (e.clientX - r.left - M.l) / (W - M.l - M.r) * D_END)));
+});
+svg.addEventListener("click", e => { const i = e.target.getAttribute && e.target.getAttribute("data-i"); if (i !== null) openPhoto(+i); });
+svg.addEventListener("pointerleave", () => { if (!flying) hide(); });
+window.addEventListener("resize", draw);
+draw();
+
+// ---------- Fly the route ----------
+let flying = false, raf = 0;
+const flyBtn = document.getElementById("fly");
+function bearing(a, b) {
+  const y = Math.sin((b[0] - a[0]) * Math.PI / 180) * Math.cos(b[1] * Math.PI / 180);
+  const x = Math.cos(a[1] * Math.PI / 180) * Math.sin(b[1] * Math.PI / 180) - Math.sin(a[1] * Math.PI / 180) * Math.cos(b[1] * Math.PI / 180) * Math.cos((b[0] - a[0]) * Math.PI / 180);
+  return Math.atan2(y, x) * 180 / Math.PI;
+}
+function stopFly() { flying = false; cancelAnimationFrame(raf); flyBtn.innerHTML = "<span>▶</span> Fly along the trail"; flyBtn.classList.remove("on"); hide(); }
+flyBtn.addEventListener("click", () => {
+  if (flying) return stopFly();
+  flying = true; flyBtn.innerHTML = "<span>■</span> Stop"; flyBtn.classList.add("on"); setView(null);
+  const DUR = 28000, t0 = performance.now(); let br = bearing(atDist(0), atDist(400));
+  (function step(now) {
+    if (!flying) return;
+    const f = Math.min(1, (now - t0) / DUR), d = D_TUNGNATH * f, p = showAt(d);
+    const target = bearing(atDist(d - 150), atDist(d + 350));
+    br += (((target - br + 540) % 360) - 180) * 0.03;
+    map.jumpTo({ center: [p[0], p[1]], zoom: 15.6, pitch: 68, bearing: br });
+    if (f < 1) raf = requestAnimationFrame(step); else stopFly();
+  })(t0);
+});
+// Second snap view: from south of the trail, looking north to the Kedarnath and Chaukhamba skyline
+const RANGE = { center: [79.2172, 30.4886], zoom: 11.6, pitch: 83, bearing: 356, padding: HOME.padding };
+
+// Third snap view: from west of Chandrashila, looking east past the summit to Nanda Devi and Trisul
+const EAST = { center: [79.60, 30.47], zoom: 10.3, pitch: 77, bearing: 88, padding: HOME.padding };
+// One segment of the view switch is marked active; it clears as soon as the map is moved by hand or the fly-along starts
+const VIEWS = { trailview: HOME, rangeview: RANGE, eastview: EAST };
+function setView(id) { for (const k in VIEWS) document.getElementById(k).setAttribute("aria-pressed", String(k === id)); }
+for (const id in VIEWS) document.getElementById(id).addEventListener("click", () => { if (flying) stopFly(); setView(id); map.flyTo({ ...VIEWS[id], duration: 2000 }); });
+map.on("movestart", e => { if (e.originalEvent) setView(null); });
+
+// ---------- Photo lightbox ----------
+const lb = document.getElementById("lightbox");
+let cur = 0;
+function openPhoto(i) {
+  cur = (i + PHOTOS.length) % PHOTOS.length;
+  const ph = PHOTOS[cur];
+  lb.querySelector("img").src = "photos_web/" + ph.file;
+  lb.querySelector(".cap").textContent = `${cur + 1} of ${PHOTOS.length} · ` + (ph.at ? ph.place : `${ph.time} · ${(ph.d / 1000).toFixed(1)} km from the gate, about ${fmt(ph.pos[2])} m` + (ph.down ? " · on the way down" : "")) + (ph.caption ? " · " + ph.caption : "");
+  lb.style.display = "flex";
+  map.easeTo({ center: [ph.pos[0], ph.pos[1]], duration: 600 });
+}
+lb.addEventListener("click", e => { if (e.target.dataset.step) openPhoto(cur + +e.target.dataset.step); else lb.style.display = "none"; });
+document.addEventListener("keydown", e => {
+  if (lb.style.display !== "flex") return;
+  if (e.key === "Escape") lb.style.display = "none";
+  if (e.key === "ArrowRight") openPhoto(cur + 1);
+  if (e.key === "ArrowLeft") openPhoto(cur - 1);
+});
+</script>
+</body>
+</html>
